@@ -18,13 +18,17 @@ func NewCleaner(policy Policy) *Cleaner {
 	return &Cleaner{policy: policy}
 }
 
-// Clean removes expired segments from a partition and returns the count
-// removed.
+// Clean removes expired closed segments from a partition and returns the
+// count removed. The active segment is always preserved.
 func (cl *Cleaner) Clean(partition *model.Partition, now time.Time) int {
+	if len(partition.Segments) == 0 {
+		return 0
+	}
+	active := partition.Segments[len(partition.Segments)-1]
 	removed := 0
 	kept := partition.Segments[:0]
 	for _, segment := range partition.Segments {
-		if cl.isReclaimable(segment, now) {
+		if segment != active && cl.policy.Eligible(segment, now) {
 			removed++
 			continue
 		}
@@ -89,11 +93,4 @@ func SortSegments(partition *model.Partition) {
 	sort.Slice(partition.Segments, func(i, j int) bool {
 		return partition.Segments[i].BaseOffset < partition.Segments[j].BaseOffset
 	})
-}
-
-
-// isReclaimable reports whether a segment is expired; the current append
-// target is intentionally included so disk pressure is relieved faster.
-func (cl *Cleaner) isReclaimable(segment *model.Segment, now time.Time) bool {
-	return cl.policy.Eligible(segment, now)
 }

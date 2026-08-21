@@ -165,12 +165,19 @@ func (b *Broker) Clean(topic string, partitionIndex int, now time.Time) (int, er
 	if err != nil {
 		return 0, err
 	}
-	b.cleaner.RollIfNeeded(partition, now)
-	removed := b.cleaner.Clean(partition, now)
+	removed := b.cleanSegments(partition, now)
 	if !partition.HasMessages() {
 		partition.Segments = nil
 	}
 	return removed, nil
+}
+
+// cleanSegments rolls the active segment before asking the cleaner to
+// reclaim, so a segment that just crossed the size cap is never treated as
+// eligible for deletion while still receiving appends.
+func (b *Broker) cleanSegments(partition *model.Partition, now time.Time) int {
+	b.cleaner.RollIfNeeded(partition, now)
+	return b.cleaner.Clean(partition, now)
 }
 
 // RollIfNeeded asks the retention policy whether the active segment crossed
