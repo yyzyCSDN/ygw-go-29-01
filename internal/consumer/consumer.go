@@ -43,8 +43,10 @@ func (c *Consumer) Poll(topic string, partition int, batch int) ([]model.Message
 
 // Commit advances the cursor and persists the committed offset.
 func (c *Consumer) Commit(partition int, offsetValue int64) {
+	if !c.offsets.Advance(c.group, partition, offsetValue) {
+		return
+	}
 	c.cursor[partition] = offsetValue
-	c.offsets.Commit(c.group, partition, offsetValue)
 	c.offsets.Persist()
 }
 

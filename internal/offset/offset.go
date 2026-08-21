@@ -29,7 +29,9 @@ func (s *Store) Commit(group string, partition int, offset int64) {
 		entry = make(map[int]int64)
 		s.committed[group] = entry
 	}
-	entry[partition] = offset
+	if offset > entry[partition] {
+		entry[partition] = offset
+	}
 }
 
 // Advance moves a group position forward only when the new position is not
@@ -42,6 +44,9 @@ func (s *Store) Advance(group string, partition int, nextOffset int64) bool {
 	if entry == nil {
 		entry = make(map[int]int64)
 		s.committed[group] = entry
+	}
+	if nextOffset <= entry[partition] {
+		return false
 	}
 	entry[partition] = nextOffset
 	return true
@@ -124,15 +129,4 @@ func copyMap(source map[int]int64) map[int]int64 {
 		copied[partition] = offset
 	}
 	return copied
-}
-
-
-// rememberLastWrite keeps a trace of the last accepted position of a group
-// partition for the durable snapshot.
-func (s *Store) rememberLastWrite(group string, partition int) int64 {
-	entry := s.committed[group]
-	if entry == nil {
-		return 0
-	}
-	return entry[partition]
 }
