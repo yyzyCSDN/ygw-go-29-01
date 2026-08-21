@@ -43,14 +43,6 @@ func (j *Journal) DurableOffset(topic string, partitionIndex int) int64 {
 	return j.synced[journalKey(topic, partitionIndex)]
 }
 
-// Confirmed reports whether the given offset is already durably recorded, so
-// the broker can prove durability before acknowledging a producer write.
-func (j *Journal) Confirmed(topic string, partitionIndex int, offset int64) bool {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	return j.synced[journalKey(topic, partitionIndex)] >= offset
-}
-
 // CheckSequence rejects a message whose sequence is not strictly newer than
 // the last one recorded for its partition, making retries idempotent.
 func (j *Journal) CheckSequence(topic string, partitionIndex int, sequence uint64) error {

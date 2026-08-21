@@ -20,12 +20,23 @@ func New(b *broker.Broker, topic string, maxRetry int) *Queue {
 }
 
 // Retry re-publishes a failed message after incrementing its retry count.
+// Retries that are still within budget go to the retry topic and are routed by
+// key, so the failed message is never interleaved with live traffic in the main
+// topic; only once the budget is spent does it land in the dead-letter topic.
 func (q *Queue) Retry(message model.Message) (int, int64, error) {
 	q.retries[message.Key]++
 	if q.retries[message.Key] > q.maxRetry {
-		return q.broker.Append(DeadTopic(q.topic), message.Key, message.Value, message.Sequence)
+		partition, offset, err := q.broker.Append(DeadTopic(q.topic), message.Key, message.Value, message.Sequence)
+		if err != nil {
+			return partition, offset, err
+		}
+		return partition, offset, q.verifyRetry(DeadTopic(q.topic), partition, offset, message.Key)
 	}
-	return q.broker.AppendToPartition(q.topic, message.Partition, message.Key, message.Value, 0)
+	partition, offset, err := q.broker.Append(RetryTopic(q.topic), message.Key, message.Value, message.Sequence)
+	if err != nil {
+		return partition, offset, err
+	}
+	return partition, offset, q.verifyRetry(RetryTopic(q.topic), partition, offset, message.Key)
 }
 
 // Count returns how many times a key was retried.
