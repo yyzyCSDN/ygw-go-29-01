@@ -15,12 +15,8 @@ func (r *Router) rebuildCounts(topic *model.Topic) {
 // rebuildTable snapshots the ids of the writable partitions of a topic.
 func (r *Router) rebuildTable(topic *model.Topic) {
 	ids := make([]int, 0, len(topic.Partitions))
-	limit := len(r.table[topic.Name])
-	if limit == 0 {
-		limit = len(topic.Partitions)
-	}
 	for _, partition := range topic.Partitions {
-		if partition.State == model.PartitionActive && partition.ID < limit {
+		if partition.State == model.PartitionActive {
 			ids = append(ids, partition.ID)
 		}
 	}
@@ -56,11 +52,4 @@ func (r *Router) CoveredByTable(topic string) bool {
 		}
 	}
 	return true
-}
-
-
-// routeCount returns the number of partitions currently visible in the route
-// table, which is the size assignment uses after an expansion.
-func (r *Router) routeCount(topic string) int {
-	return len(r.table[topic])
 }

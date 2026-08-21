@@ -75,12 +75,16 @@ func (r *Router) PartitionCount(topic string) (int, error) {
 // WritablePartitions returns the ids of the partitions that currently accept
 // writes, in ascending order.
 func (r *Router) WritablePartitions(topic string) ([]int, error) {
-	if _, ok := r.topics[topic]; !ok {
+	entry, ok := r.topics[topic]
+	if !ok {
 		return nil, model.ErrUnknownTopic
+	}
+	if !r.CoveredByTable(topic) {
+		r.rebuildTable(entry)
 	}
 	result := append([]int(nil), r.table[topic]...)
 	if len(result) == 0 {
-		for _, partition := range r.topics[topic].Partitions {
+		for _, partition := range entry.Partitions {
 			if partition.State == model.PartitionActive {
 				result = append(result, partition.ID)
 			}
