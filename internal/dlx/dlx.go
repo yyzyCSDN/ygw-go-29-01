@@ -8,24 +8,30 @@ import (
 
 // Queue is the dead-letter queue of one consumer group.
 type Queue struct {
-	broker   *broker.Broker
-	topic    string
-	retries  map[string]int
-	maxRetry int
+	broker  *broker.Broker
+	topic   string
+	retries map[string]int
+	policy  Policy
 }
 
 // New creates a dead-letter queue writing to a retry topic.
 func New(b *broker.Broker, topic string, maxRetry int) *Queue {
-	return &Queue{broker: b, topic: topic, retries: make(map[string]int), maxRetry: maxRetry}
+	return &Queue{broker: b, topic: topic, retries: make(map[string]int), policy: Policy{MaxRetry: maxRetry}}
 }
 
 // Retry re-publishes a failed message after incrementing its retry count.
 func (q *Queue) Retry(message model.Message) (int, int64, error) {
 	q.retries[message.Key]++
-	if q.retries[message.Key] > q.maxRetry {
-		return q.broker.Append(DeadTopic(q.topic), message.Key, message.Value, message.Sequence)
+	attempts := q.retries[message.Key]
+	target := q.policy.RetryTarget(q.topic, attempts)
+	partition, offset, err := q.broker.Append(target, message.Key, message.Value, message.Sequence)
+	if err != nil {
+		return -1, -1, err
 	}
-	return q.broker.AppendToPartition(q.topic, message.Partition, message.Key, message.Value, 0)
+	if err := q.verifyRetry(target, partition, offset, message.Key); err != nil {
+		return -1, -1, err
+	}
+	return partition, offset, nil
 }
 
 // Count returns how many times a key was retried.
@@ -40,7 +46,7 @@ func (q *Queue) Topic() string {
 
 // MaxRetry returns the configured retry cap.
 func (q *Queue) MaxRetry() int {
-	return q.maxRetry
+	return q.policy.Budget()
 }
 
 // verifyRetry confirms the re-published message is readable from the retry

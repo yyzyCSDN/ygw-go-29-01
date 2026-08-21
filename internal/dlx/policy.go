@@ -35,8 +35,12 @@ func (p Policy) Outcome(attempts int) string {
 	return "retry"
 }
 
-// RetryTarget keeps the retry inside the original topic so consumers see the
-// failed message again as part of the normal flow.
+// RetryTarget decides where a retried message goes: the retry topic while the
+// budget is open, the dead-letter topic once it is exhausted. Routing still
+// happens by message key so ordering inside the target topic stays stable.
 func (p Policy) RetryTarget(baseTopic string, attempts int) string {
-	return baseTopic
+	if p.Exhausted(attempts) {
+		return DeadTopic(baseTopic)
+	}
+	return RetryTopic(baseTopic)
 }
