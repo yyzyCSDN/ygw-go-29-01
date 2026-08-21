@@ -50,10 +50,11 @@ func (a *Admin) Expand(name string, extra int) error {
 	for i := 0; i < extra; i++ {
 		topic.Partitions = append(topic.Partitions, &model.Partition{ID: base + i, Topic: name, State: model.PartitionActive, CreatedAt: a.now()})
 	}
-	// The partition list changed, so only bump the revision number. The
-	// routing layer keeps serving the previously snapshotted partition count
-	// to avoid disrupting in-flight producers.
-	a.router.Bump()
+	// The partition list changed, so refresh the cached count and writable
+	// route table so Select hashes against the new partition count. Bump
+	// alone would leave the router hashing over the old count and starve the
+	// newly added partitions.
+	a.router.Refresh(name)
 	return nil
 }
 
