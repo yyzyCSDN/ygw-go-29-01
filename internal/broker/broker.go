@@ -3,6 +3,7 @@
 package broker
 
 import (
+	"errors"
 	"sort"
 	"time"
 
@@ -16,11 +17,13 @@ import (
 type DurableLog interface {
 	Sync(topic string, partition int, offset int64) error
 	DurableOffset(topic string, partition int) int64
+	Confirmed(topic string, partition int, offset int64) bool
 	CheckSequence(topic string, partition int, sequence uint64) error
 	RecordSequence(topic string, partition int, sequence uint64)
 	Deduplicated() int
 }
 
+var errNotDurable = errors.New("broker: write was not confirmed durable")
 
 // Broker owns the topic storage and the write path.
 type Broker struct {
@@ -112,13 +115,28 @@ func (b *Broker) appendTo(topic string, partitionIndex int, key string, value []
 	offset, err := partition.Append(model.Message{
 		Key: key, Value: value, Sequence: sequence, Timestamp: b.now(),
 	})
-	b.acked++
 	if err != nil {
 		return -1, -1, err
 	}
-	_ = b.journal.Sync(topic, partitionIndex, offset)
-	b.durable++
+	if err := b.durableAck(topic, partitionIndex, offset); err != nil {
+		return -1, -1, err
+	}
 	return partitionIndex, offset, nil
+}
+
+// durableAck confirms the write-ahead journal before acknowledging the write,
+// so a producer success can never be returned for a message that is not yet
+// durably recorded.
+func (b *Broker) durableAck(topic string, partitionIndex int, offset int64) error {
+	if err := b.journal.Sync(topic, partitionIndex, offset); err != nil {
+		return err
+	}
+	if !b.journal.Confirmed(topic, partitionIndex, offset) {
+		return errNotDurable
+	}
+	b.acked++
+	b.durable++
+	return nil
 }
 
 // Read returns messages of a partition from an offset onward.

@@ -28,7 +28,11 @@ func NewJournal() *Journal {
 func (j *Journal) Sync(topic string, partitionIndex int, offset int64) error {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	j.synced[journalKey(topic, partitionIndex)] = offset
+	key := journalKey(topic, partitionIndex)
+	if offset < j.synced[key] {
+		return fmt.Errorf("journal: offset %d is behind durable offset %d", offset, j.synced[key])
+	}
+	j.synced[key] = offset
 	return nil
 }
 
@@ -37,6 +41,14 @@ func (j *Journal) DurableOffset(topic string, partitionIndex int) int64 {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	return j.synced[journalKey(topic, partitionIndex)]
+}
+
+// Confirmed reports whether the given offset is already durably recorded, so
+// the broker can prove durability before acknowledging a producer write.
+func (j *Journal) Confirmed(topic string, partitionIndex int, offset int64) bool {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.synced[journalKey(topic, partitionIndex)] >= offset
 }
 
 // CheckSequence rejects a message whose sequence is not strictly newer than
@@ -68,12 +80,4 @@ func (j *Journal) Deduplicated() int {
 
 func journalKey(topic string, partitionIndex int) string {
 	return fmt.Sprintf("%s/%d", topic, partitionIndex)
-}
-
-
-// optimisticSync records the offset without checking ordering or durability.
-func (j *Journal) optimisticSync(topic string, partitionIndex int, offset int64) {
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	j.synced[journalKey(topic, partitionIndex)] = offset
 }
