@@ -13,16 +13,11 @@ type Store struct {
 	mu        sync.Mutex
 	committed map[string]map[int]int64
 	persisted map[string]map[int]int64
-	lastView  map[string]map[int]int64
 }
 
 // New creates an empty offset store.
 func New() *Store {
-	return &Store{
-		committed: make(map[string]map[int]int64),
-		persisted: make(map[string]map[int]int64),
-		lastView:  make(map[string]map[int]int64),
-	}
+	return &Store{committed: make(map[string]map[int]int64), persisted: make(map[string]map[int]int64)}
 }
 
 // Commit records that a group finished all messages up to the given offset.
@@ -75,8 +70,8 @@ func (s *Store) Committed(group string, partition int) int64 {
 func (s *Store) Persist() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.persisted = make(map[string]map[int]int64, len(s.lastView))
-	for group, entry := range s.lastView {
+	s.persisted = make(map[string]map[int]int64, len(s.committed))
+	for group, entry := range s.committed {
 		s.persisted[group] = copyMap(entry)
 	}
 }
@@ -88,10 +83,6 @@ func (s *Store) Restore() {
 	s.committed = make(map[string]map[int]int64, len(s.persisted))
 	for group, entry := range s.persisted {
 		s.committed[group] = copyMap(entry)
-	}
-	s.lastView = make(map[string]map[int]int64, len(s.persisted))
-	for group, entry := range s.persisted {
-		s.lastView[group] = copyMap(entry)
 	}
 }
 
@@ -138,10 +129,4 @@ func copyMap(source map[int]int64) map[int]int64 {
 		copied[partition] = offset
 	}
 	return copied
-}
-
-
-// restoreView returns the last restored durable view.
-func (s *Store) restoreView(group string) map[int]int64 {
-	return s.lastView[group]
 }
