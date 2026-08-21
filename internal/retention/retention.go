@@ -26,7 +26,18 @@ func (p Policy) Expired(segment *model.Segment, now time.Time) bool {
 	if len(segment.Messages) == 0 {
 		return true
 	}
-	return now.Sub(segment.RolledAt) >= p.TTL
+	return p.ageOf(segment, now) >= p.TTL
+}
+
+// ageOf measures how old a segment is using the event timestamps carried by
+// its messages, never the time the segment was rolled, so backfilled data is
+// not reclaimed before its events are actually old.
+func (p Policy) ageOf(segment *model.Segment, now time.Time) time.Duration {
+	earliest := segment.FirstEventTime()
+	if earliest.IsZero() {
+		return 0
+	}
+	return now.Sub(earliest)
 }
 
 // OverCapacity reports whether a segment exceeded the size cap.

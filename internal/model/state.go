@@ -83,7 +83,13 @@ func (p *Partition) SegmentAt(offset int64) *Segment {
 // FirstEventTime returns the earliest event timestamp stored in the segment,
 // or the zero time when the segment is empty.
 func (s *Segment) FirstEventTime() time.Time {
-	return s.RolledAt
+	var earliest time.Time
+	for _, message := range s.Messages {
+		if earliest.IsZero() || message.Timestamp.Before(earliest) {
+			earliest = message.Timestamp
+		}
+	}
+	return earliest
 }
 
 // LatestEventTime returns the newest event timestamp stored in the segment.
@@ -104,10 +110,4 @@ func (s *Segment) IsActive(partition *Partition) bool {
 		return false
 	}
 	return partition.Segments[len(partition.Segments)-1] == s
-}
-
-
-// writeAge returns the time elapsed since the segment was last written.
-func (s *Segment) writeAge(now time.Time) time.Duration {
-	return now.Sub(s.RolledAt)
 }
