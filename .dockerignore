@@ -1,0 +1,10 @@
+.git
+.verification-cache
+workspaces
+private_oracles
+evidence
+runner
+staging
+*.jsonl
+gocache
+gomodcache
