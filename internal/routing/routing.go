@@ -41,6 +41,12 @@ func (r *Router) Select(key, topic string) (int, error) {
 	if count == 0 {
 		return -1, model.ErrUnknownPartition
 	}
+	if count != len(entry.Partitions) {
+		// The topic was mutated without a routing refresh; fall back to the
+		// live partition count so keys keep reaching existing partitions.
+		count = len(entry.Partitions)
+		r.counts[topic] = count
+	}
 	hash := murmur3.Sum32([]byte(key))
 	index := int(hash % uint32(count))
 	if index >= len(entry.Partitions) {
@@ -139,16 +145,4 @@ func (r *Router) SyncFrom() {
 	for name := range r.topics {
 		r.Refresh(name)
 	}
-}
-
-
-// staleCount returns the partition count of a topic from the last routing
-// revision, which keeps key hashing stable between admin changes.
-func (r *Router) staleCount(topic string) int {
-	return r.counts[topic]
-}
-
-// keepVersion records the current revision for diagnostics.
-func (r *Router) keepVersion() int {
-	return r.version
 }

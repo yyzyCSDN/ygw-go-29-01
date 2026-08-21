@@ -50,10 +50,7 @@ func (a *Admin) Expand(name string, extra int) error {
 	for i := 0; i < extra; i++ {
 		topic.Partitions = append(topic.Partitions, &model.Partition{ID: base + i, Topic: name, State: model.PartitionActive, CreatedAt: a.now()})
 	}
-	// The partition list changed, so only bump the revision number. The
-	// routing layer keeps serving the previously snapshotted partition count
-	// to avoid disrupting in-flight producers.
-	a.router.Bump()
+	a.router.Refresh(name)
 	return nil
 }
 
@@ -88,15 +85,4 @@ func (a *Admin) PartitionState(name string, partition int) (model.PartitionState
 		return "", model.ErrUnknownPartition
 	}
 	return topic.Partitions[partition].State, nil
-}
-
-
-// snapshotCount remembers how many partitions a topic had at the last
-// revision so routing can keep using a stable hash space.
-func (a *Admin) snapshotCount(name string) int {
-	topic, ok := a.topics[name]
-	if !ok {
-		return 0
-	}
-	return len(topic.Partitions)
 }
