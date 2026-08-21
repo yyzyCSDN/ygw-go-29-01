@@ -21,7 +21,10 @@ func New() *Store {
 }
 
 // Commit records that a group finished all messages up to the given offset.
-func (s *Store) Commit(group string, partition int, offset int64) {
+// A commit that would move the position backward is dropped, so an out-of-order
+// or late commit can never rewind a group behind data it already saw. It
+// reports whether the position actually advanced.
+func (s *Store) Commit(group string, partition int, offset int64) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	entry := s.committed[group]
@@ -29,12 +32,20 @@ func (s *Store) Commit(group string, partition int, offset int64) {
 		entry = make(map[int]int64)
 		s.committed[group] = entry
 	}
+	if offset <= entry[partition] {
+		// A late, lower commit must never rewind a position that was already
+		// advanced past it; drop the stale write so the durable offset stays
+		// monotonic and a restart resumes at or ahead of what was seen.
+		return false
+	}
 	entry[partition] = offset
+	return true
 }
 
 // Advance moves a group position forward only when the new position is not
 // behind the already committed one; a late commit is dropped so a crash can
-// never rewind the group behind data it already saw.
+// never rewind the group behind data it already saw. It reports whether the
+// position actually advanced.
 func (s *Store) Advance(group string, partition int, nextOffset int64) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -42,6 +53,12 @@ func (s *Store) Advance(group string, partition int, nextOffset int64) bool {
 	if entry == nil {
 		entry = make(map[int]int64)
 		s.committed[group] = entry
+	}
+	if nextOffset <= entry[partition] {
+		// A late, lower commit must never rewind a position that was already
+		// advanced past it; drop the stale write so the durable offset stays
+		// monotonic and a restart resumes at or ahead of what was seen.
+		return false
 	}
 	entry[partition] = nextOffset
 	return true

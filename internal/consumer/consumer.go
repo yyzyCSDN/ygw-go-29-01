@@ -41,8 +41,16 @@ func (c *Consumer) Poll(topic string, partition int, batch int) ([]model.Message
 	return messages, nil
 }
 
-// Commit advances the cursor and persists the committed offset.
+// Commit advances the cursor and persists the committed offset. A commit that
+// would move the cursor backward is dropped, so an out-of-order or late commit
+// can never rewind the consumer behind messages it already processed.
 func (c *Consumer) Commit(partition int, offsetValue int64) {
+	if offsetValue <= c.cursor[partition] {
+		// A late, lower commit must never rewind a cursor that was already
+		// advanced past it; skip both the cursor move and the store write so
+		// the durable offset stays monotonic.
+		return
+	}
 	c.cursor[partition] = offsetValue
 	c.offsets.Commit(c.group, partition, offsetValue)
 	c.offsets.Persist()
