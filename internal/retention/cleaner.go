@@ -19,12 +19,20 @@ func NewCleaner(policy Policy) *Cleaner {
 }
 
 // Clean removes expired segments from a partition and returns the count
-// removed.
+// removed. The active segment — the one still receiving appends — is always
+// preserved, even when its events are older than the TTL: reclaiming it would
+// delete in-flight messages and let the next append reuse an offset, which
+// readers observe as gaps. Closure of the active segment is the caller's job
+// (see RollIfNeeded / broker.RollSegment); cleaning never relies on it.
 func (cl *Cleaner) Clean(partition *model.Partition, now time.Time) int {
 	removed := 0
+	active := (*model.Segment)(nil)
+	if len(partition.Segments) > 0 {
+		active = partition.Segments[len(partition.Segments)-1]
+	}
 	kept := partition.Segments[:0]
 	for _, segment := range partition.Segments {
-		if cl.isReclaimable(segment, now) {
+		if segment != active && cl.isReclaimable(segment, now) {
 			removed++
 			continue
 		}
@@ -92,8 +100,11 @@ func SortSegments(partition *model.Partition) {
 }
 
 
-// isReclaimable reports whether a segment is expired; the current append
-// target is intentionally included so disk pressure is relieved faster.
+// isReclaimable reports whether a closed segment is expired and may be
+// reclaimed. The active segment is filtered out by the caller (Clean,
+// Candidates) before this is consulted, so it never has to defend the append
+// target itself; it only answers the policy question for already-rolled
+// segments.
 func (cl *Cleaner) isReclaimable(segment *model.Segment, now time.Time) bool {
 	return cl.policy.Eligible(segment, now)
 }
